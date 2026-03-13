@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Quicksand:wght@500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Quicksand', sans-serif; }
+        #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; z-index: 10000; transition: 0.5s; }
+        #stage { position: relative; width: 300px; height: 250px; }
+
+        /* --- KARAKTER --- */
+        #doll {
+            width: 80px; height: 80px; position: absolute; top: 40px; left: 110px; z-index: 10; 
+            border: 3px solid #fff; transition: 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275); opacity: 0;
+            border-radius: 50% 50% 45% 45%;
+        }
+        .ear { position: absolute; background: inherit; border: 3px solid #fff; z-index: -1; }
+
+        /* --- AMPLOP --- */
+        #envelope { width: 300px; height: 180px; position: absolute; bottom: 0; border-radius: 0 0 15px 15px; z-index: 30; border: 2px solid #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.1); cursor: pointer; }
+        #flap { position: absolute; top: 70px; left: 0; width: 0; height: 0; border-left: 150px solid transparent; border-right: 150px solid transparent; z-index: 40; transform-origin: top; transition: 0.6s; pointer-events: none; }
+
+        /* --- KARTU --- */
+        #card-container { width: 260px; height: 210px; border-radius: 15px; position: absolute; top: 80px; left: 20px; z-index: 20; opacity: 0; transition: 0.8s; text-align: center; padding: 20px; box-sizing: border-box; border: 2px solid rgba(0,0,0,0.05); display: flex; flex-direction: column; justify-content: center; align-items: center; pointer-events: none; }
+
+        /* --- STATE ANIMASI --- */
+        .open #flap { transform: rotateX(180deg); z-index: 5; }
+        .open #card-container { transform: translateY(-140px); opacity: 1; pointer-events: auto; }
+        .open #doll { transform: translateY(-200px); opacity: 1; }
+
+        .title-text { font-family: 'Fredoka One', cursive; font-size: 18px; margin: 0 0 8px 0; }
+        .body-text { font-size: 13px; margin: 0 0 15px 0; line-height: 1.4; }
+        .btn-style { border: none; padding: 10px 25px; border-radius: 20px; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        .btn-style:active { transform: scale(0.9); }
+
+        #tutorial-ui { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 40000; color: white; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <div id="stage">
+            <div id="flap"></div>
+            <div id="doll">
+                <div id="ear-l" class="ear"></div>
+                <div id="ear-r" class="ear"></div>
+                <div style="width:6px;height:6px;background:#333;border-radius:50%;position:absolute;top:35px;left:22px;"></div>
+                <div style="width:6px;height:6px;background:#333;border-radius:50%;position:absolute;top:35px;right:22px;"></div>
+                <div style="width:10px;height:5px;border:2px solid #333;border-radius:0 0 10px 10px;border-top:0;position:absolute;top:50px;left:35px;"></div>
+            </div>
+            <div id="card-container">
+                <p class="title-text" id="judul-teks"></p>
+                <p class="body-text" id="isi-teks"></p>
+                <button class="btn-style" id="btn-next" style="display:none;" onclick="handleNext()"></button>
+            </div>
+            <div id="envelope" onclick="openEnvelope()"></div>
+        </div>
+    </div>
+
+    <div id="tutorial-ui">
+        <div style="width: 60px; height: 100px; border: 3px dashed white; border-radius: 10px; margin-bottom: 20px;"></div>
+        <p id="tuto-teks" style="padding: 0 20px; margin-bottom: 20px;"></p>
+        <button class="btn-style" id="btn-oke" onclick="startAR()">SIAP!</button>
+    </div>
+
+    <a-scene mindar-image="imageTargetSrc: ./targets.mind; autoStart: false; uiScanning: no;" vr-mode-ui="enabled: false">
+        <a-assets><video id="kadoVideo" src="./video.mp4" loop="true" crossorigin="anonymous" playsinline webkit-playsinline></video></a-assets>
+        <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+        <a-entity mindar-image-target="targetIndex: 0" id="targetEntity">
+            <a-video id="videoDisplay" src="#kadoVideo"></a-video>
+        </a-entity>
+    </a-scene>
+
+    <script>
+        /* ==========================================================
+           1. KONFIGURASI RINCI (CUSTOM SEMUA DI SINI)
+           ========================================================== */
+        const config = {
+            // --- KODE SAKTI AR ---
+            lebarVideo: 1.0, 
+            tinggiVideo: 0.7,
+            posisiY: 0,
+
+            // --- WARNA BACKGROUND & UI ---
+            warnaLayar: "#fdf6e3",       // Background utama aplikasi
+            warnaTutorial: "#264653",    // Background layar instruksi AR
+            warnaTeksTuto: "#ffffff",    // Warna teks instruksi
+
+            // --- WARNA AMPLOP ---
+            warnaAmplop: "#e76f51",      // Badan amplop
+            warnaTutup: "#d65d41",       // Tutup amplop (biasanya lebih gelap)
+            
+            // --- WARNA KARTU PESAN ---
+            warnaKartu: "#ffffff",       // Warna kertas kartu
+            warnaJudul: "#264653",       // Warna teks judul pesan
+            warnaIsi: "#555555",        // Warna teks isi pesan
+
+            // --- WARNA TOMBOL ---
+            warnaTombolBg: "#2a9d8f",    // Warna latar tombol
+            warnaTombolTeks: "#ffffff",  // Warna teks di dalam tombol
+
+            // --- KARAKTER HEWAN ---
+            dollType: 'kucing',          // 'kucing', 'beruang', 'kelinci'
+            warnaDoll: "#f4a261",        // Warna tubuh hewan
+
+            // --- KONTEN PESAN ---
+            slides: [
+                { t: "Halo Spesial!", b: "Ada kejutan rahasia di balik foto ini..." },
+                { t: "Coba Tebak?", b: "Sesuatu yang keren sudah menunggu kamu." },
+                { t: "Siap-siap ya!", b: "Arahkan kameramu ke fotonya sekarang!" }
+            ],
+            labelLanjut: "LANJUT",
+            labelAkhir: "MULAI AR ✨"
+        };
+
+        /* ==========================================================
+           2. LOGIKA SISTEM (OTOMATIS)
+           ========================================================== */
+        let currentSlide = 0;
+        let isOpen = false;
+        const sfxPaper = new Audio('https://www.soundjay.com/misc/sounds/paper-rip-1.mp3');
+        const sfxClick = new Audio('https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3');
+
+        function init() {
+            // Terapkan Warna Layar & UI
+            document.body.style.backgroundColor = config.warnaLayar;
+            document.getElementById('tutorial-ui').style.backgroundColor = config.warnaTutorial;
+            document.getElementById('tutorial-ui').style.color = config.warnaTeksTuto;
+
+            // Terapkan Warna Amplop
+            document.getElementById('envelope').style.backgroundColor = config.warnaAmplop;
+            document.getElementById('flap').style.borderTop = `110px solid ${config.warnaTutup}`;
+
+            // Terapkan Warna Kartu & Tombol
+            const kartu = document.getElementById('card-container');
+            kartu.style.backgroundColor = config.warnaKartu;
+            document.getElementById('judul-teks').style.color = config.warnaJudul;
+            document.getElementById('isi-teks').style.color = config.warnaIsi;
+            
+            const btnNext = document.getElementById('btn-next');
+            btnNext.style.backgroundColor = config.warnaTombolBg;
+            btnNext.style.color = config.warnaTombolTeks;
+            
+            const btnOke = document.getElementById('btn-oke');
+            btnOke.style.backgroundColor = config.warnaTombolBg;
+            btnOke.style.color = config.warnaTombolTeks;
+
+            // Terapkan Hewan
+            const doll = document.getElementById('doll');
+            doll.style.backgroundColor = config.warnaDoll;
+            const earL = document.getElementById('ear-l');
+            const earR = document.getElementById('ear-r');
+            if (config.dollType === 'kucing') {
+                earL.style.cssText = "width:20px;height:20px;top:-10px;left:5px;border-radius:5px 15px 0 0;transform:rotate(-15deg);";
+                earR.style.cssText = "width:20px;height:20px;top:-10px;right:5px;border-radius:15px 5px 0 0;transform:rotate(15deg);";
+            } else if (config.dollType === 'beruang') {
+                earL.style.cssText = "width:25px;height:25px;top:-15px;left:0;border-radius:50%;";
+                earR.style.cssText = "width:25px;height:25px;top:-15px;right:0;border-radius:50%;";
+            } else if (config.dollType === 'kelinci') {
+                earL.style.cssText = "width:15px;height:40px;top:-35px;left:15px;border-radius:10px;";
+                earR.style.cssText = "width:15px;height:40px;top:-35px;right:15px;border-radius:10px;";
+            }
+
+            // Terapkan Angka Sakti
+            const vDisplay = document.getElementById('videoDisplay');
+            vDisplay.setAttribute('width', config.lebarVideo);
+            vDisplay.setAttribute('height', config.tinggiVideo);
+            vDisplay.setAttribute('position', `0 ${config.posisiY} 0`);
+
+            updateSlide();
+        }
+
+        function updateSlide() {
+            document.getElementById('judul-teks').innerText = config.slides[currentSlide].t;
+            document.getElementById('isi-teks').innerText = config.slides[currentSlide].b;
+            document.getElementById('btn-next').innerText = (currentSlide === config.slides.length - 1) ? config.labelAkhir : config.labelLanjut;
+        }
+
+        function openEnvelope() {
+            if (!isOpen) {
+                sfxPaper.play();
+                document.getElementById('stage').classList.add('open');
+                setTimeout(() => { document.getElementById('btn-next').style.display = 'inline-block'; }, 800);
+                isOpen = true;
+            }
+        }
+
+        function handleNext() {
+            sfxClick.play();
+            if (currentSlide < config.slides.length - 1) {
+                currentSlide++;
+                updateSlide();
+            } else {
+                document.getElementById('tuto-teks').innerText = "Arahkan kamera ke foto untuk melihat kejutan!";
+                document.getElementById('tutorial-ui').style.display = 'flex';
+            }
+        }
+
+        function startAR() {
+            sfxClick.play();
+            document.getElementById('overlay').style.opacity = '0';
+            setTimeout(() => {
+                document.getElementById('overlay').style.display = 'none';
+                document.querySelector('a-scene').systems["mindar-image-system"].start();
+            }, 500);
+        }
+
+        init();
+        const targetEntity = document.querySelector('#targetEntity');
+        targetEntity.addEventListener("targetFound", () => { document.getElementById('kadoVideo').play(); });
+        targetEntity.addEventListener("targetLost", () => { document.getElementById('kadoVideo').pause(); });
+    </script>
+</body>
+</html>
